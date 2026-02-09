@@ -1,9 +1,21 @@
+# ============================================================================
+# SIKKERHETSVARSEL
+# ============================================================================
+# Denne filen inneholder sensitive API-nøkler og konfigurasjon.
+# 
+# VIKTIG:
+# - ALDRI commit denne filen til git (sjekk at .env er i .gitignore!)
+# - Kjør: chmod 600 .env (kun eier kan lese/skrive)
+# - Oppbevar backup av nøkler på et sikkert sted (f.eks. passord-manager)
+# - Roter nøkler regelmessig
+# ============================================================================
+
 # Modell og enhet
 ASR_MODEL=NbAiLab/nb-whisper-large
 ASR_DEVICE=mps        # auto | cpu | mps | cuda
 
-# Språk (for NB-Whisper: no=bokmål, nn=nynorsk, en=engelsk)
-APP_DEFAULT_LANG=no    # no | nn | en
+# Språk (for NB-Whisper: no=bokmål, nn=nynorsk, en=engelsk, sme=nordsamisk)
+APP_DEFAULT_LANG=no    # no | nn | en | sme
 
 # Lyd og segmentering (raskere live: 2s + 0.4s overlapp)
 SAMPLE_RATE=16000
@@ -25,17 +37,31 @@ OFFLINE_DEVICE=mps
 # Setup status
 SETUP_COMPLETED=false   # true når setup guiden er fullført
 
+# ============================================================================
+# API-NØKLER - SIKKERHET
+# ============================================================================
+# Nøkler lastes fra denne filen automatisk ved startup.
+# Sørg for at filen har riktige rettigheter:
+#   macOS/Linux: chmod 600 .env
+#   Windows: Begrens tilganger til kun din bruker
+#
+# Hvis du bruker en delt server: IKKE lag .env i home directory,
+# bruk heller en separat mappe med strenge rettigheter.
+# ============================================================================
+
 # --- LLM Oppsummering (Ollama, OpenAI, Azure) ---
 
-# For lokal oppsummering med Ollama
+# For lokal oppsummering med Ollama (ANBEFALT - ingen nøkler nødvendig)
 OLLAMA_BASE_URL=http://localhost:11434/v1
 OLLAMA_MODEL=gpt-oss:20B
 
-# For OpenAI API (valgfritt)
+# For OpenAI API (valgfritt - krever betaling)
+# Hent nøkkel fra: https://platform.openai.com/api-keys
+# Format: sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 OPENAI_API_KEY=
 OPENAI_MODEL=gpt-4o-mini
 
-# For Azure OpenAI (valgfritt)
+# For Azure OpenAI (valgfritt - enterprise)
 AZURE_API_KEY=
 AZURE_ENDPOINT=
 AZURE_DEPLOYMENT=

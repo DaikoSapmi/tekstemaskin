@@ -18,10 +18,14 @@ from .utils import session_stamp, session_paths
 from .summary_llm import summarize_to_markdown
 from .offline_asr import transcribe_many_with_progress
 from .logger import setup_logging, get_logger
+from .security import run_security_check, redact_sensitive_data
 
 # Sett opp logging ved import
 log_level = os.getenv("LOG_LEVEL", "INFO")
 logger = setup_logging(level=log_level)
+
+# Kjør sikkerhetssjekk umiddelbart
+run_security_check()
 
 app = FastAPI(
     title="Tekstemaskin",
