@@ -16,6 +16,10 @@ class Settings:
     sample_rate: int = int(os.getenv("SAMPLE_RATE", "16000"))
     chunk_seconds: float = float(os.getenv("CHUNK_SECONDS", "4"))
     overlap_seconds: float = float(os.getenv("OVERLAP_SECONDS", "0.5"))
+    
+    # Offline transkribering
+    offline_chunk_seconds: int = int(os.getenv("OFFLINE_CHUNK_SECONDS", "28"))
+    offline_num_beams: int = int(os.getenv("OFFLINE_NUM_BEAMS", "5"))
 
     # --- LLM Innstillinger ---
     ollama_base_url: str | None = os.getenv("OLLAMA_BASE_URL")

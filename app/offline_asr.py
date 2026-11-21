@@ -14,9 +14,6 @@ from transformers import WhisperProcessor, WhisperForConditionalGeneration
 from .config import settings
 from .stt_engine import pick_device
 
-# Anbefalinger for offline-transkribering
-OFFLINE_NUM_BEAMS = int(os.getenv("OFFLINE_NUM_BEAMS", "5") or 5)
-
 @lru_cache(maxsize=1)
 def _build_asr_components():
     """Bygger og gjenbruker ASR-modell og prosessor."""
@@ -48,7 +45,7 @@ def transcribe_many(paths: List[str], lang: str) -> List[str]:
             resampler = torchaudio.transforms.Resample(sample_rate, 16000)
             waveform = resampler(waveform)
         
-        chunk_size_frames = 30 * 16000
+        chunk_size_frames = settings.offline_chunk_seconds * 16000
         num_chunks = torch.ceil(torch.tensor(waveform.shape[1] / chunk_size_frames)).int().item()
         
         full_transcription = []
@@ -58,7 +55,7 @@ def transcribe_many(paths: List[str], lang: str) -> List[str]:
             chunk_waveform = waveform[:, start_frame:end_frame]
             
             input_features = processor(chunk_waveform.squeeze().numpy(), sampling_rate=16000, return_tensors="pt").input_features.to(device)
-            generate_args = {"language": lang, "task": "transcribe", "num_beams": OFFLINE_NUM_BEAMS}
+            generate_args = {"language": lang, "task": "transcribe", "num_beams": settings.offline_num_beams}
             predicted_ids = model.generate(input_features, **generate_args)
             result_text = processor.batch_decode(predicted_ids, skip_special_tokens=True)[0]
             full_transcription.append(result_text.strip())
@@ -97,7 +94,7 @@ async def transcribe_many_with_progress(paths: List[str], lang: str, ws_manager)
                 resampler = torchaudio.transforms.Resample(sample_rate, 16000)
                 waveform = resampler(waveform)
 
-            chunk_size_frames = 30 * 16000
+            chunk_size_frames = settings.offline_chunk_seconds * 16000
             num_chunks = torch.ceil(torch.tensor(waveform.shape[1] / chunk_size_frames)).int().item()
             
             full_transcription = []
@@ -120,7 +117,7 @@ async def transcribe_many_with_progress(paths: List[str], lang: str, ws_manager)
                 ).input_features.to(device)
 
                 # Definer genereringsargumenter
-                generate_args = {"language": lang, "task": "transcribe", "num_beams": OFFLINE_NUM_BEAMS}
+                generate_args = {"language": lang, "task": "transcribe", "num_beams": settings.offline_num_beams}
                 
                 # Selve modellkallet er blokkerende, så vi kjører det i en egen tråd
                 predicted_ids = await asyncio.to_thread(model.generate, input_features, **generate_args)

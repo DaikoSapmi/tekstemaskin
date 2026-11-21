@@ -161,6 +161,10 @@ class SpeechToTextEngine:
             self._last_level_log = now
 
     def start(self, device: Optional[int] = None):
+        if device is not None:
+            print(f"[stt_engine] Starting audio stream with device ID: {device}")
+        else:
+            print(f"[stt_engine] Starting audio stream with default device (None)")
         blocksize = int(self.sample_rate * 0.5)
         self.stream = sd.InputStream(
             samplerate=self.sample_rate, channels=1, dtype="float32",

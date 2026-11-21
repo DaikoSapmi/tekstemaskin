@@ -9,15 +9,66 @@
   const summBtn  = $('#btnSumm');
   const liveEl   = $('#liveText');
   const chromaEl = $('#chromaText');
+  const deviceSelect = $('#deviceSelect');
 
   function setStatus(msg){ if(statusEl) statusEl.textContent = msg; }
   function toggle(run){ if(startBtn && stopBtn){ startBtn.disabled = run; stopBtn.disabled = !run; } }
+
+  // Last inn lydenheter
+  async function loadAudioDevices(){
+    if(!deviceSelect) return;
+    try{
+      const res = await fetch('/api/devices');
+      if(!res.ok){
+        throw new Error(`HTTP error! status: ${res.status}`);
+      }
+      const data = await res.json();
+      console.log('Devices response:', data);
+      if(data.status === 'ok' && data.devices && data.devices.length > 0){
+        deviceSelect.innerHTML = '<option value="">Standard enhet (systemvalg)</option>';
+        data.devices.forEach(device => {
+          const option = document.createElement('option');
+          option.value = device.id;
+          option.textContent = device.name + (device.default ? ' (standard)' : '');
+          if(device.default){
+            option.selected = true;
+          }
+          deviceSelect.appendChild(option);
+        });
+      }else if(data.status === 'error'){
+        deviceSelect.innerHTML = '<option value="">Feil: ' + (data.message || 'Ukjent feil') + '</option>';
+        console.error('API error:', data.message);
+      }else{
+        deviceSelect.innerHTML = '<option value="">Ingen enheter funnet (status: ' + (data.status || 'ukjent') + ')</option>';
+      }
+    }catch(err){
+      console.error('Feil ved lasting av enheter:', err);
+      deviceSelect.innerHTML = '<option value="">Feil ved lasting: ' + err.message + '</option>';
+    }
+  }
+
+  // Last enheter når siden lastes
+  if(deviceSelect){
+    loadAudioDevices();
+  }
 
   if(startBtn){
     startBtn.addEventListener('click', async () => {
       try{
         setStatus('Starter…');
-        const res = await fetch('/start', {method:'POST'});
+        const deviceId = deviceSelect && deviceSelect.value ? parseInt(deviceSelect.value) : null;
+        console.log('Starting with device:', deviceId, 'selected value:', deviceSelect ? deviceSelect.value : 'no select');
+        const formData = new FormData();
+        if(deviceId !== null && !isNaN(deviceId)){
+          formData.append('device', deviceId.toString());
+          console.log('Sending device ID:', deviceId);
+        } else {
+          console.log('No device selected, using default');
+        }
+        const res = await fetch('/start', {
+          method: 'POST',
+          body: formData
+        });
         const js = await res.json();
         if(js.status === 'started' || js.status === 'already_running'){
           toggle(true); setStatus('I gang');
