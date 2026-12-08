@@ -22,7 +22,6 @@
   const estimateEl = $('#estimate');
   const progressWrap = $('#progressWrap');
   const progressBar = $('#progressBar');
-  const progressText = $('#progressText');
 
   // ---- Tilstand ----
   let sessions = [];          // cache fra /api/sessions
@@ -67,7 +66,7 @@
     updateProcessingUI();
   }
 
-  function showProgress(percent, text){
+  function showProgress(percent){
     if(!progressWrap) return;
     progressWrap.hidden = false;
     if(percent === null){
@@ -77,7 +76,6 @@
       progressBar.className = 'progress-bar';
       progressBar.style.width = Math.max(2, Math.min(100, percent)) + '%';
     }
-    if(progressText) progressText.textContent = text || '';
   }
 
   function hideProgress(){
@@ -115,9 +113,7 @@
     }
     if(estimateEl){
       if(s && s.duration_seconds){
-        const dur = s.duration_seconds;
-        const estMin = Math.max(1, Math.ceil(dur / 60 * 3));
-        estimateEl.textContent = `Lyden er ca. ${fmtDuration(dur)}. Transkribering kan ta omtrent ${estMin} minutter.`;
+        estimateEl.textContent = `Lyden er ca. ${fmtDuration(s.duration_seconds)}.`;
       }else{
         estimateEl.textContent = '';
       }
@@ -325,13 +321,13 @@
       const sid = selectedSessionId;
       if(!sid) return;
       setBusy(true);
-      showProgress(null, 'Starter transkribering …');
+      showProgress(null);
       setStatus(`Transkriberer økt ${sid} …`);
       try{
         const res = await fetch(`/api/transcribe/${encodeURIComponent(sid)}`, { method: 'POST' });
         const js = await res.json();
         if(js.status === 'ok'){
-          showProgress(100, 'Ferdig');
+          showProgress(100);
           setStatus('Transkribering fullført.');
           await loadSessions();
         }else if(js.status === 'busy'){
@@ -355,7 +351,7 @@
       const sid = selectedSessionId;
       if(!sid) return;
       setBusy(true);
-      showProgress(null, 'Lager møtereferat med Ollama …');
+      showProgress(null);
       setStatus('Lager møtereferat …');
       try{
         const formData = new FormData();
@@ -363,7 +359,7 @@
         const res = await fetch('/summarize', { method: 'POST', body: formData });
         const js = await res.json();
         if(js.status === 'ok'){
-          showProgress(100, 'Referat klart');
+          showProgress(100);
           setStatus('Referat klart.');
           await loadSessions();
         }else{
@@ -429,19 +425,19 @@
   }
 
   function parseProgress(msg){
-    // «Behandler bit 3 av 12 …»
+    // «Behandler bit 3 av 12 …» -> grafisk prosentbar, uten tekst
     const m = msg.match(/bit\s+(\d+)\s+av\s+(\d+)/i);
     if(m){
       const cur = parseInt(m[1], 10), tot = parseInt(m[2], 10);
-      showProgress(Math.round(cur / tot * 100), `Bit ${cur} av ${tot}`);
+      showProgress(Math.round(cur / tot * 100));
       return true;
     }
-    if(/starter transkribering|behandler/i.test(msg)){
-      showProgress(null, msg);
+    if(/starter transkribering|laster modell|behandler/i.test(msg)){
+      showProgress(null);
       return true;
     }
     if(/^ferdig/i.test(msg)){
-      showProgress(100, 'Ferdig');
+      showProgress(100);
       return true;
     }
     return false;
@@ -467,8 +463,10 @@
         }
 
         if(msg.type === 'status'){
-          setStatus(msg.text);
-          if(!busy) parseProgress(msg.text);
+          // «Behandler bit X av Y» styrer bare progressbaren, ikke statushistorikken
+          const isBit = /bit\s+\d+\s+av\s+\d+/i.test(msg.text);
+          if(!isBit) setStatus(msg.text);
+          parseProgress(msg.text);
           if(/ferdig|referat/i.test(msg.text)) loadSessions();
         }
       }catch(e){ /* ignore */ }
