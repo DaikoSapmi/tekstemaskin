@@ -41,5 +41,7 @@ test_ollama.py
 .idea/
 
 # OS-spesifikke filer
-.DS_Store # macOS
-Thumbs.db # Windows
+# macOS
+.DS_Store
+# Windows
+Thumbs.db
