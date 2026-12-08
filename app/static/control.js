@@ -3,7 +3,6 @@
   const $ = (sel, root=document) => root.querySelector(sel);
 
   const statusEl = $('#status');
-  const historyEl = $('#statusHistory');
   const startBtn = $('#btnStart');
   const stopBtn  = $('#btnStop');
   const afterBtn = $('#btnAfter');
@@ -28,22 +27,10 @@
   let selectedSessionId = null;
   let busy = false;           // transkribering/oppsummering pågår
   let recording = false;
-  const statusLog = [];
 
-  function setStatus(msg, addToHistory = true){
+  function setStatus(msg){
     if(!msg) return;
     if(statusEl) statusEl.textContent = msg;
-    if(!addToHistory) return;
-    statusLog.unshift(msg);
-    if(statusLog.length > 5) statusLog.pop();
-    if(historyEl){
-      historyEl.innerHTML = '';
-      statusLog.slice(1).forEach(m => {
-        const li = document.createElement('li');
-        li.textContent = m;
-        historyEl.appendChild(li);
-      });
-    }
   }
 
   function setUploadStatus(msg){
@@ -461,11 +448,9 @@
         }
 
         if(msg.type === 'status'){
-          // Bit-meldinger styrer kun baren; flytmeldinger oppdaterer vinduet,
-          // men ikke historikken
+          // Bit-meldinger styrer kun baren
           const isBit = /bit\s+\d+\s+av\s+\d+/i.test(msg.text);
-          const isFlowNoise = /starter behandling|ferdig med|ferdig! resultatet|^transkriberer økt|fant transkripsjon|^referat generert|^lager møtereferat|^referat klart/i.test(msg.text);
-          if(!isBit) setStatus(msg.text, !isFlowNoise);
+          if(!isBit) setStatus(msg.text);
           parseProgress(msg.text);
           if(/ferdig|referat/i.test(msg.text)) loadSessions();
         }
