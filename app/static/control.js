@@ -240,9 +240,9 @@
   document.querySelectorAll('input[name="lang"]').forEach(radio => {
     radio.addEventListener('change', async () => {
       try{
-        const formData = new FormData();
-        formData.append('lang', radio.value);
-        const res = await fetch('/api/language', { method: 'POST', body: formData });
+        const params = new URLSearchParams();
+        params.append('lang', radio.value);
+        const res = await fetch('/api/language', { method: 'POST', body: params });
         const js = await res.json();
         if(js.status === 'ok'){
           const label = document.querySelector(`label[for="${radio.id}"]`);
@@ -262,15 +262,15 @@
     startBtn.addEventListener('click', async () => {
       try{
         setStatus('Starter …');
+        const params = new URLSearchParams();
         const deviceId = deviceSelect && deviceSelect.value ? parseInt(deviceSelect.value) : null;
-        const formData = new FormData();
-        if(deviceId !== null && !isNaN(deviceId)) formData.append('device', deviceId.toString());
-        const res = await fetch('/start', { method: 'POST', body: formData });
+        if(deviceId !== null && !isNaN(deviceId)) params.append('device', deviceId.toString());
+        const res = await fetch('/start', { method: 'POST', body: params });
         const js = await res.json();
         if(js.status === 'started' || js.status === 'already_running'){
           setRecording(true); setStatus('Opptak i gang');
         }else{
-          setStatus('Kunne ikke starte (' + (js.status || 'ukjent') + ')');
+          setStatus('Kunne ikke starte (' + (js.status || js.detail || 'ukjent') + ')');
         }
       }catch(err){ setStatus('Feil ved start'); console.error(err); }
     });
