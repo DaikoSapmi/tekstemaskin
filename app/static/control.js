@@ -142,10 +142,11 @@
         data.devices.forEach(device => {
           const option = document.createElement('option');
           option.value = device.id;
-          option.textContent = device.name + (device.default ? ' (standard)' : '');
-          if(device.default) option.selected = true;
+          option.textContent = device.name + (device.default ? ' (systemstandard)' : '');
           deviceSelect.appendChild(option);
         });
+        // Systemvalget forblir alltid forhåndsvalgt med mindre brukeren velger annet
+        deviceSelect.value = '';
       }else if(data.status === 'error'){
         deviceSelect.innerHTML = '<option value="">Feil: ' + (data.message || 'Ukjent feil') + '</option>';
       }else{
