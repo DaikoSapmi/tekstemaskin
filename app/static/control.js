@@ -214,6 +214,32 @@
       if(s.has_md) badges.appendChild(badge('referat', 'b-md'));
       card.appendChild(badges);
 
+      // Sletteknapp nederst til høyre
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn-delete';
+      delBtn.title = 'Slett denne økten (opptak og transkripsjon)';
+      delBtn.setAttribute('aria-label', 'Slett økt ' + s.id);
+      delBtn.textContent = '🗑';
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if(!confirm(`Slette økt ${s.id}? Både opptak og transkripsjon fjernes permanent.`)) return;
+        try{
+          const res = await fetch(`/api/session/${encodeURIComponent(s.id)}/delete`, { method: 'POST' });
+          const js = await res.json().catch(() => ({}));
+          if(!res.ok || js.status !== 'ok'){
+            throw new Error(js.detail || `HTTP ${res.status}`);
+          }
+          if(selectedSessionId === s.id) selectedSessionId = null;
+          setStatus('Økt ' + s.id + ' slettet.');
+          await loadSessions();
+        }catch(err){
+          console.error('Feil ved sletting:', err);
+          setStatus('Kunne ikke slette økt: ' + err.message);
+        }
+      });
+      card.appendChild(delBtn);
+
       const choose = () => {
         selectedSessionId = (selectedSessionId === s.id) ? null : s.id;
         renderSessions();

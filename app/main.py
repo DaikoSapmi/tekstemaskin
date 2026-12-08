@@ -5,6 +5,7 @@ import datetime as _dt
 import json
 import logging
 import re
+import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -280,6 +281,22 @@ def set_language_api(lang: str = Form(...)):
         raise HTTPException(status_code=400, detail="Ugyldig språk.")
     LANG = lang
     return {"status": "ok", "lang": lang}
+
+
+@app.post("/api/session/{session_id}/delete")
+def delete_session(session_id: str):
+    """Sletter en økt fullstendig (både opptak og transkripsjon)."""
+    _require_session(session_id)
+    removed = []
+    for base in (RECORDINGS, TRANSCRIPTS):
+        p = base / session_id
+        if p.is_dir():
+            shutil.rmtree(p)
+            removed.append(str(p))
+    if not removed:
+        raise HTTPException(status_code=404, detail=f"Fant ingen økt '{session_id}'.")
+    logger.info("[delete] Økt %s slettet: %s", session_id, ", ".join(removed))
+    return {"status": "ok", "session": session_id, "removed": removed}
 
 
 @app.post("/api/upload")

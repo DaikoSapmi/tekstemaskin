@@ -124,3 +124,9 @@
   .status-history li{padding:.15rem 0;border-bottom:1px dashed #1f2942}
   .status-history li:last-child{border-bottom:none}
   .btn-sm{min-width:0;padding:.35rem .7rem;font-size:.85rem}
+
+  /* Sletteknapp på øktkort */
+  .session-card{position:relative;padding-bottom:1.6rem}
+  .btn-delete{position:absolute;right:.5rem;bottom:.4rem;background:transparent;border:1px solid transparent;border-radius:8px;color:var(--muted);cursor:pointer;font-size:.9rem;padding:.15rem .4rem;line-height:1;transition:.15s ease}
+  .btn-delete:hover{color:var(--danger);border-color:rgba(255,93,115,.4);background:rgba(255,93,115,.08)}
+  .btn-delete:focus-visible{outline:2px solid var(--danger);outline-offset:2px}
