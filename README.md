@@ -19,10 +19,9 @@ A sophisticated real-time speech-to-text application built with FastAPI, featuri
 - **Automatic audio recording** with session management
 
 ### Advanced Features
-- **AI-powered summarization** using multiple LLM providers:
-  - Local Ollama models
-  - OpenAI API
-  - Azure OpenAI
+- **AI-powered summarization** using a local LLM via Ollama (default: `qwen4:latest`)
+- **Audio file upload** – transcribe existing recordings (WAV, MP3, M4A, OGG, FLAC, ...) from the browser
+- **Session picker** – transcribe, summarize and download files from any earlier session
 - **High-quality offline processing** for post-meeting refinement
 - **Flexible audio configuration** with customizable chunk sizes and overlap
 - **Cross-platform support** for macOS and Windows
@@ -135,7 +134,7 @@ The scripts will automatically:
 - Install system dependencies
 - Create a Python virtual environment
 - Install Python packages
-- Check/create `.env` file from `dot_env.example`
+- Check/create `.env` file from `.env.example`
 - Verify Ollama installation for AI summaries
 - Start the server and wait for it to be ready
 - Open browser automatically when ready
@@ -154,7 +153,7 @@ pip install -r requirements.txt
 python -m app
 
 **Note**: The manual startup now includes:
-- Automatic `.env` file creation from `dot_env.example`
+- Automatic `.env` file creation from `.env.example`
 - Ollama installation check and setup assistance
 - Smart server startup with health checks
 - Automatic browser opening when ready
@@ -162,71 +161,93 @@ python -m app
 
 ## 🤖 AI Summarization Setup
 
-Tekstemaskin can generate meeting summaries using AI models. You have three options:
+Tekstemaskin generates meeting summaries using a **local language model via Ollama** (recommended for privacy – the transcript never leaves your machine).
 
-### Option 1: Local Ollama (Recommended for Privacy)
+### Installing Ollama (one-time setup)
 
-**Ollama** allows you to run large language models locally on your machine, keeping your data private and avoiding API costs.
-
-#### macOS Installation
+#### macOS
 ```bash
-# Install Ollama
-curl -fsSL https://ollama.ai/install.sh | sh
+# Install Ollama via Homebrew
+brew install ollama
 
-# Start Ollama service
-ollama serve
+# Start Ollama as a background service
+brew services start ollama
 
-# Download a Norwegian-optimized model (in a new terminal)
-ollama pull gpt-oss:20B
-# Alternative models:
-# ollama pull llama3.2:3b    # Smaller, faster
-# ollama pull mistral:7b     # Good balance of speed/quality
+# Download the default summarization model (in a new terminal)
+ollama pull qwen4:latest
 ```
 
-#### Windows Installation
-1. Download from [ollama.ai/download](https://ollama.ai/download)
-2. Run the installer
-3. Open PowerShell and run:
+> Prefer the install script instead? `curl -fsSL https://ollama.ai/install.sh | sh`
+> and start the service manually with `ollama serve`.
+
+#### Windows
+1. Download the installer from [ollama.ai/download](https://ollama.ai/download) and run it.
+2. Ollama starts automatically; open PowerShell and download the model:
    ```powershell
-   ollama serve
-   ollama pull gpt-oss:20B
+   ollama pull qwen4:latest
    ```
 
-#### Linux Installation
+#### Linux
 ```bash
 # Install Ollama
 curl -fsSL https://ollama.ai/install.sh | sh
 
-# Start service and download model
+# Start service (runs in the foreground; keep the terminal open,
+# or set it up as a systemd service)
 ollama serve
-ollama pull gpt-oss:20B
+
+# Download the model (in a new terminal)
+ollama pull qwen4:latest
 ```
+
+#### Requirements
+- **Disk space:** `qwen4:latest` is about 35 GB. Smaller alternatives: `llama3.2:3b` (~2 GB) or `mistral:7b` (~4 GB).
+- **Memory:** 16 GB+ RAM recommended for `qwen4:latest`.
 
 #### Verify Ollama Installation
 ```bash
-# Check if Ollama is running
+# Check that the service is running and list models
 ollama list
 
 # Test the model
-ollama run gpt-oss:20B "Write a short greeting in Norwegian"
+curl http://localhost:11434/api/tags
+ollama run qwen4:latest "Skriv en kort hilsen på norsk"
 ```
 
-### Option 2: OpenAI API
-- Get an API key from [platform.openai.com](https://platform.openai.com)
-- Add to your `.env` file: `OPENAI_API_KEY=your_key_here`
+### Configure Tekstemaskin
 
-### Option 3: Azure OpenAI
-- Configure your Azure OpenAI endpoint in `.env`
-- Set `AZURE_API_KEY`, `AZURE_ENDPOINT`, and `AZURE_DEPLOYMENT`
+Add to your `.env` file:
 
-**Note**: Commercial APIs require internet connection and may incur costs per request.
+```env
+OLLAMA_BASE_URL=http://localhost:11434/v1
+OLLAMA_MODEL=qwen4:latest
+# Max characters per LLM call; longer transcripts are split into parts
+SUMMARY_MAX_CHARS=24000
+```
+
+Long transcripts are automatically split into parts (map-and-reduce) so even long meetings fit within the model's context window.
+
+If Ollama is not installed or not running, Tekstemaskin falls back to a simple Markdown report containing the raw transcript.
+
+## 📂 Uploading Audio Files
+
+You can transcribe existing audio files directly from the control panel:
+
+1. Open `http://localhost:8000/control`.
+2. In the **"Last opp lydfil"** section, drag a file onto the drop zone (or click **"Velg fil ..."**).
+   - Supported formats: WAV, MP3, M4A, OGG, FLAC, AAC, OPUS, WMA, AIFF (max 500 MB).
+3. The file is saved as its own session (e.g. `20251208_143000_upload`).
+4. Select the session in the **"Økt"** dropdown and click **"Transkribér valgt økt"**.
+5. Progress is shown live; when finished, download `final.txt` or generate a meeting summary (`final.md`).
+
+All sessions (live recordings and uploads) appear in the **"Økt"** dropdown, so you can transcribe, summarize, and download files from any earlier session – not just the latest one.
 
 ## ⚙️ Configuration
 
 Copy `.env.example` to `.env` and customize your settings:
 
 ```bash
-cp dot_env.example .env
+cp .env.example .env
 ```
 
 ### Key Configuration Options
@@ -244,13 +265,13 @@ OVERLAP_SECONDS=0.5
 
 # AI Summarization
 OLLAMA_BASE_URL=http://localhost:11434/v1
-OLLAMA_MODEL=gpt-oss:20B
-OPENAI_API_KEY=your_key_here
+OLLAMA_MODEL=qwen4:latest
+SUMMARY_MAX_CHARS=24000
 
 # Ollama Configuration Details
 # OLLAMA_BASE_URL: Default Ollama endpoint (usually http://localhost:11434/v1)
-# OLLAMA_MODEL: Model name (gpt-oss:20B, llama3.2:3b, mistral:7b, etc.)
-# OPENAI_MODEL: OpenAI model name (gpt-4o-mini, gpt-4, etc.)
+# OLLAMA_MODEL: Model name (qwen4:latest, llama3.2:3b, mistral:7b, etc.)
+# SUMMARY_MAX_CHARS: Max characters per LLM call (longer texts are split)
 ```
 
 ## 🚀 **Smart Startup Features**
@@ -258,7 +279,7 @@ OPENAI_API_KEY=your_key_here
 Tekstemaskin now includes intelligent startup features that make setup and usage seamless:
 
 ### **Automatic Environment Setup**
-- **`.env` File Creation**: Automatically copies `dot_env.example` to `.env` if missing
+- **`.env` File Creation**: Automatically copies `.env.example` to `.env` if missing
 - **Configuration Validation**: Ensures all required settings are available
 - **User Guidance**: Provides helpful tips for customizing settings
 
@@ -278,7 +299,7 @@ Tekstemaskin now includes intelligent startup features that make setup and usage
 ### **Startup Flow**
 ```
 🚀 Starting Tekstemaskin server...
-📋 .env file not found, copying from dot_env.example...
+📋 .env file not found, copying from .env.example...
 ✅ .env file created successfully!
 🤖 Checking Ollama installation...
 ✅ Ollama is installed: ollama version is 0.11.4
@@ -348,10 +369,9 @@ tekstemaskin/
 
 ### AI Summarization
 - **Ollama Models**: Choose based on your hardware capabilities:
-  - **gpt-oss:20B**: Best quality, requires 16GB+ RAM
+  - **qwen4:latest**: Best quality, requires 35 GB disk and 16GB+ RAM (default)
   - **llama3.2:3b**: Fast, good quality, works with 8GB RAM
   - **mistral:7b**: Balanced performance, needs 12GB+ RAM
-- **Commercial APIs**: Faster processing but requires internet and may incur costs
 - **Batch Processing**: Process multiple transcripts together for efficiency
 
 ## 🔍 Troubleshooting

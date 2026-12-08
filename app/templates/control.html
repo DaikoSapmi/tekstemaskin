@@ -45,13 +45,33 @@
         </div>
 
         <div class="row gap mt">
-          <button id="btnAfter" class="btn">Transkribér storfil</button>
+          <label class="label" for="sessionSelect">Økt</label>
+          <select id="sessionSelect" class="input" style="flex: 1; min-width: 250px;">
+            <option value="">Laster økter...</option>
+          </select>
+          <button id="btnReloadSessions" class="btn ghost" type="button" title="Oppdater øktlisten">⟳</button>
+        </div>
+
+        <div class="row gap mt">
+          <button id="btnAfter" class="btn">Transkribér valgt økt</button>
           <button id="btnSumm" class="btn">Lag møtereferat (md)</button>
-          <a class="btn ghost" href="/download/live" target="_blank">Last ned live.txt</a>
-          <a class="btn ghost" href="/download/final" target="_blank">Last ned final.txt</a>
+          <a class="btn ghost" id="dlLive" href="/download/live" target="_blank">Last ned live.txt</a>
+          <a class="btn ghost" id="dlFinal" href="/download/final" target="_blank">Last ned final.txt</a>
+          <a class="btn ghost" id="dlMd" href="/download/md" target="_blank">Last ned referat</a>
         </div>
 
         <div id="status" class="status mt" role="status">Klar</div>
+      </section>
+
+      <section class="card">
+        <h2>Last opp lydfil</h2>
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <p>Dra en lydfil hit, eller</p>
+          <button id="btnPickFile" class="btn" type="button">Velg fil ...</button>
+          <input id="fileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,.flac,.aac,.opus,.wma,.aiff" hidden />
+          <p class="hint">Støttede formater: WAV, MP3, M4A, OGG, FLAC, AAC, OPUS, WMA, AIFF (maks 500 MB)</p>
+        </div>
+        <div id="uploadStatus" class="status mt" role="status" hidden></div>
       </section>
 
       <section class="card">
@@ -69,6 +89,7 @@
             <li>På Mac: bruk BlackHole/Loopback som lydkilde for å hente systemlyd.</li>
             <li>Første gang kan nedlasting av modellen ta litt tid.</li>
             <li>Hold kontrollpanelet åpent mens du tekster live.</li>
+            <li>Opplastede lydfiler lagres som egne økter og kan transkriberes og oppsummeres som vanlige opptak.</li>
           </ul>
         </details>
       </section>

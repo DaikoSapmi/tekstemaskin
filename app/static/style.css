@@ -77,3 +77,8 @@
   @media (max-width: 480px){
     #liveText{font-size:1.4rem}
   }
+  /* Opplastning av lydfil */
+  .dropzone{border:2px dashed #2a385c;border-radius:14px;padding:1.5rem;text-align:center;background:#0c1426;transition:border-color .15s,background .15s}
+  .dropzone.dragover{border-color:var(--brand);background:#101b33}
+  .dropzone p{margin:.35rem 0;color:var(--muted)}
+  .dropzone .hint{font-size:.85rem;opacity:.8}

@@ -14,18 +14,18 @@ URL = f"http://localhost:{PORT}/control"
 HEALTH_URL = f"http://localhost:{PORT}/health"
 
 def check_and_setup_env():
-    """Check if .env exists, if not copy from dot_env.example"""
+    """Check if .env exists, if not copy from .env.example"""
     if not os.path.exists(".env"):
-        if os.path.exists("dot_env.example"):
-            print("📋 .env file not found, copying from dot_env.example...")
+        if os.path.exists(".env.example"):
+            print("📋 .env file not found, copying from .env.example...")
             try:
-                shutil.copy("dot_env.example", ".env")
+                shutil.copy(".env.example", ".env")
                 print("✅ .env file created successfully!")
                 print("💡 You can edit .env to customize your settings")
             except Exception as e:
                 print(f"⚠️  Could not create .env file: {e}")
         else:
-            print("⚠️  dot_env.example not found, .env file will not be created")
+            print("⚠️  .env.example not found, .env file will not be created")
 
 def is_setup_completed():
     """Check if setup has been completed by reading .env file"""
@@ -359,7 +359,7 @@ def install_ollama_macos():
             
             # Pull a default model
             print("📥 Downloading default model (this may take a few minutes)...")
-            result = subprocess.run(["ollama", "pull", "gpt-oss:20B"], 
+            result = subprocess.run(["ollama", "pull", "qwen4:latest"], 
                                   capture_output=True, text=True)
             
             if result.returncode == 0:
@@ -404,7 +404,7 @@ def install_ollama_windows():
         
         # Pull default model
         print("📥 Downloading default model...")
-        result = subprocess.run(["ollama", "pull", "gpt-oss:20B"], 
+        result = subprocess.run(["ollama", "pull", "qwen4:latest"], 
                               capture_output=True, text=True)
         
         if result.returncode == 0:
@@ -448,7 +448,7 @@ def install_ollama_linux():
                 
                 # Pull default model
                 print("📥 Downloading default model...")
-                model_result = subprocess.run(["ollama", "pull", "gpt-oss:20B"], 
+                model_result = subprocess.run(["ollama", "pull", "qwen4:latest"], 
                                            capture_output=True, text=True)
                 
                 if model_result.returncode == 0:

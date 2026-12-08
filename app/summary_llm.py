@@ -1,88 +1,79 @@
 # app/summary_llm.py
 from __future__ import annotations
+import logging
 from pathlib import Path
 from typing import Optional
 from datetime import datetime
-import locale
 
 from .config import settings
+
+logger = logging.getLogger("tekstemaskin.summary")
 
 try:
     from openai import OpenAI
 except ImportError:
     OpenAI = None
 
-# Sett norsk lokal tid for datostreng
-try:
-    locale.setlocale(locale.LC_TIME, "nb_NO.UTF-8")
-except locale.Error:
-    try:
-        locale.setlocale(locale.LC_TIME, "Norwegian_Norway.1252")
-    except locale.Error:
-        print("Advarsel: Kunne ikke sette norsk lokal tid for datoformatering.")
+
+def split_text_for_summary(text: str, max_chars: int) -> list[str]:
+    """
+    Deler tekst i bidder under max_chars, prioritert ved avsnittsgrenser.
+    Returnerer en liste av tekstdeler (ren funktion, ingen eksterne avhengigheter).
+    """
+    text = text.strip()
+    if not text:
+        return []
+    if len(text) <= max_chars:
+        return [text]
+
+    parts: list[str] = []
+    remaining = text
+    while len(remaining) > max_chars:
+        # Finn siste avsnitts-/linjegrense innenfor vinduet
+        window = remaining[:max_chars]
+        cut = max(window.rfind("\n\n"), window.rfind("\n"))
+        if cut < max_chars // 2:
+            # Ingen god grense: fall tilbake til siste mellomrom
+            cut = window.rfind(" ")
+        if cut <= 0:
+            cut = max_chars
+        parts.append(remaining[:cut].strip())
+        remaining = remaining[cut:].strip()
+    if remaining:
+        parts.append(remaining)
+    return parts
 
 
 def summarize_to_markdown(transcript_path: Path, lang: str = "no") -> Optional[Path]:
     """
-    Sender transkripsjon til en LLM for oppsummering og returnerer en Markdown-fil.
+    Sender transkripsjon til lokal LLM via Ollama og returnerer en Markdown-fil.
+    Lange transkripsjoner deles i bidder (map-and-reduce) før oppsummering.
     """
     if not transcript_path.exists():
-        print(f"[llm] Feil: Transkripsjonsfilen '{transcript_path}' finnes ikke.")
+        logger.error("Transkripsjonsfilen '%s' finnes ikke.", transcript_path)
         return None
     text = transcript_path.read_text(encoding="utf-8")
     if not text.strip():
-        print("[llm] Transkripsjonsfilen er tom, ingenting å oppsummere.")
+        logger.info("Transkripsjonsfilen er tom, ingenting å oppsummere.")
         return None
 
-    client = None
-    model = None
-    llm_service = "Ingen"
-
-    # --- KORRIGERT LOGIKK MED SMÅ BOKSTAVER ---
-    # Prioriter Ollama hvis konfigurert
-    if settings.ollama_base_url and settings.ollama_model:
-        if OpenAI is None:
-            print("[llm] 'openai' biblioteket er ikke installert. Kjør: pip install openai")
-            return None
-        print(f"[llm] Bruker lokal LLM via Ollama: {settings.ollama_model}")
-        client = OpenAI(
-            base_url=settings.ollama_base_url,
-            api_key="ollama",
+    if OpenAI is None or not settings.ollama_base_url or not settings.ollama_model:
+        logger.info("Ingen Ollama konfigurert. Lager enkel Markdown-rapport.")
+        md_content = (
+            "# Møtereferat\n\n"
+            "> LLM ikke konfigurert – genererer enkel oppsummering basert på råtekst.\n"
+            "> Installer Ollama og last ned en modell (se README) for ekte oppsummering.\n\n---\n\n"
+            f"{text}\n"
         )
-        model = settings.ollama_model
-        llm_service = "Ollama"
-
-    # Fallback til Azure
-    elif settings.azure_api_key and settings.azure_endpoint and OpenAI:
-        print(f"[llm] Bruker Azure OpenAI: {settings.azure_deployment}")
-        client = OpenAI(
-            api_key=settings.azure_api_key,
-            base_url=f"{settings.azure_endpoint}/openai/deployments/{settings.azure_deployment}",
-            api_version="2024-02-01",
-        )
-        model = "gpt-4o-mini"
-        llm_service = "Azure OpenAI"
-
-    # Fallback til OpenAI
-    elif settings.openai_api_key and OpenAI:
-        print(f"[llm] Bruker OpenAI API: {settings.openai_model}")
-        client = OpenAI(api_key=settings.openai_api_key, base_url=settings.openai_base_url or None)
-        model = settings.openai_model
-        llm_service = "OpenAI"
-    
-    if not client:
-        print("[llm] Ingen LLM konfigurert. Lager enkel Markdown-rapport.")
-        md_content = f"# Møtereferat\n\n> LLM ikke konfigurert – genererer enkel oppsummering basert på råtekst.\n\n---\n\n{text}\n"
         out_path = transcript_path.with_suffix(".md")
         out_path.write_text(md_content, encoding="utf-8")
         return out_path
-    
-    # Generer dagens dato og tid i norsk format
+
+    logger.info("Bruker lokal LLM via Ollama: %s", settings.ollama_model)
+    client = OpenAI(base_url=settings.ollama_base_url, api_key="ollama")
+
     now_str = datetime.now().strftime("%d. %B %Y, kl. %H:%M")
-    
-    prompt_text = (
-        "Du er en dyktig og presis assistent som lager møtereferater. "
-        "Analyser følgende transkripsjon fra et møte og skriv et profesjonelt, velstrukturert og konsist møtereferat i Markdown-format.\n\n"
+    referat_struktur = (
         "Struktur for referatet:\n"
         "1. Start med en hovedtittel (`#`) som oppsummerer møtets hovedtema.\n"
         f"2. Rett under tittelen, legg inn en undertittel (`##`) med nøyaktig denne datoen og tiden: **{now_str}**\n"
@@ -92,27 +83,67 @@ def summarize_to_markdown(transcript_path: Path, lang: str = "no") -> Optional[P
         "    - **Viktige Diskusjonspunkter:** Oppsummer de sentrale samtalene og synspunktene.\n"
         "    - **Beslutninger:** En nummerert liste over alle konkrete vedtak som ble gjort.\n"
         "    - **Aksjonspunkter:** En tabell eller en punktliste med 'Oppgave', 'Ansvarlig' og 'Frist'.\n\n"
-        "Sørg for at språket er renskrevet og profesjonelt. Vær objektiv og hold deg til informasjonen fra transkripsjonen."
+        "Sørg for at språket er renskrevet og profesjonelt. Vær objektiv og hold deg til "
+        "informasjonen fra transkripsjonen."
     )
 
-    messages = [
-        {"role": "system", "content": prompt_text},
-        {"role": "user", "content": f"Her er transkripsjonen:\n\n---\n\n{text}"},
-    ]
-
     try:
-        print(f"[llm] {llm_service} oppsummering. Dette kan ta litt tid...")
-        response = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            temperature=0.1,
-        )
-        md_content = response.choices[0].message.content
-        print("[llm] Oppsummering mottatt.")
+        deler = split_text_for_summary(text, settings.summary_max_chars)
+        if len(deler) == 1:
+            md_content = _kall_ollama(
+                client,
+                system_prompt=f"Du er en dyktig og presis assistent som lager møtereferater. "
+                               f"Analyser følgende transkripsjon fra et møte og skriv et profesjonelt, "
+                               f"velstrukturert og konsist møtereferat i Markdown-format.\n\n{referat_struktur}",
+                user_text=f"Her er transkripsjonen:\n\n---\n\n{text}",
+            )
+        else:
+            # Map-and-reduce: oppsumm hver del, der samlet sluttreferat
+            logger.info("Deler transkripsjonen i %d bidder for oppsummering.", len(deler))
+            delnotater: list[str] = []
+            for i, del_tekst in enumerate(deler, start=1):
+                logger.info("Behandler del %d av %d ...", i, len(deler))
+                notat = _kall_ollama(
+                    client,
+                    system_prompt="Du er en presis assistent. Oppsummer følgende utdrag av et "
+                                  "møte til en konsist punktliste på norsk: fasthold deltakere, "
+                                  "beslutninger, diskusjonspunkter og aksjonspunkter uten å legge "
+                                  "til informasjon som ikke står i utdraget.",
+                    user_text=f"Utdrag {i} av {len(deler)}:\n\n---\n\n{del_tekst}",
+                )
+                delnotater.append(f"### Utdrag {i}\n\n{notat}")
+            md_content = _kall_ollama(
+                client,
+                system_prompt="Du er en dyktig og presis assistent som lager møtereferater. "
+                              f"Lag ett samlet, profesjonelt møtereferat i Markdown ut fra de "
+                              f"følgende notatene fra møtet. Fjern overlapp mellom utdragene.\n\n"
+                              f"{referat_struktur}",
+                user_text="Notater fra møtet:\n\n---\n\n" + "\n\n".join(delnotater),
+            )
     except Exception as e:
-        print(f"[llm] En feil oppstod under kall til {llm_service}: {e}")
-        md_content = f"# Feil ved generering av referat\n\nKunne ikke koble til {llm_service} eller en feil oppstod.\n\n**Feilmelding:**\n`{e}`\n\n**Rå-transkripsjon:**\n{text}"
+        logger.exception("Feil under kall til Ollama.")
+        md_content = (
+            "# Feil ved generering av referat\n\n"
+            "Kunne ikke koble til Ollama, eller en feil oppstod.\n\n"
+            "**Sjekk at Ollama kjører** (`ollama serve`) og at modellen er lastet ned "
+            "(`ollama pull <modell>`).\n\n"
+            f"**Feilmelding:**\n`{e}`\n\n**Rå-transkripsjon:**\n{text}"
+        )
 
     out_path = transcript_path.with_suffix(".md")
     out_path.write_text(md_content, encoding="utf-8")
     return out_path
+
+
+def _kall_ollama(client, system_prompt: str, user_text: str) -> str:
+    """Ett blokkerende Ollama-kall via OpenAI-kompatibelt SDK."""
+    logger.info("[llm] Kaller Ollama (%s). Dette kan ta litt tid ...", settings.ollama_model)
+    response = client.chat.completions.create(
+        model=settings.ollama_model,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_text},
+        ],
+        temperature=0.1,
+    )
+    return response.choices[0].message.content

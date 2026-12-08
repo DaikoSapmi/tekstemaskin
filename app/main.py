@@ -1,60 +1,77 @@
 # app/main.py
 from __future__ import annotations
-import os
 import asyncio
 import json
+import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect, Form
-from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, JSONResponse
+import sounddevice as sd
+import torchaudio
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-import sounddevice as sd
 
 from .config import settings
 from .transcription_worker import TranscriptionSession
 from .utils import session_stamp, session_paths
 from .summary_llm import summarize_to_markdown
 from .offline_asr import transcribe_many_with_progress
+from .uploads import (
+    MAX_UPLOAD_BYTES,
+    UploadError,
+    validate_upload_filename,
+)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger("tekstemaskin")
+
+BASE_DIR = Path(__file__).resolve().parent
+TRANSCRIPTS = Path("data/transcripts")
+RECORDINGS = Path("data/recordings")
+
+LANG = settings.default_lang
+SESSION: Optional[TranscriptionSession] = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("Tekstemaskin server starting up ...")
+    logger.info("Base directory: %s", BASE_DIR)
+    logger.info("Server will be available at: http://localhost:8000")
+    logger.info("Control panel: http://localhost:8000/control")
+    yield
+    logger.info("Tekstemaskin server shutting down ...")
+
 
 app = FastAPI(
     title="Tekstemaskin",
-    description="Real-time Speech-to-Text with Norwegian Support",
-    version="1.0.0"
+    description="Real-time Speech-to-Text with Norwegian and Sámi support",
+    version="1.1.0",
+    lifespan=lifespan,
 )
-BASE_DIR = Path(__file__).resolve().parent
-
-@app.on_event("startup")
-async def startup_event():
-    """Log when the application starts up"""
-    print("🚀 Tekstemaskin server starting up...")
-    print(f"📁 Base directory: {BASE_DIR}")
-    print(f"🌐 Server will be available at: http://localhost:8000")
-    print(f"🎛️  Control panel: http://localhost:8000/control")
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Log when the application shuts down"""
-    print("👋 Tekstemaskin server shutting down...")
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
-SESSION: Optional[TranscriptionSession] = None
-# ENDRET LINJE: Bruker det korrekte navnet 'default_lang' fra config.py
-LANG = settings.default_lang
-
 
 class WSManager:
-    def __init__(self):
+    def __init__(self) -> None:
         self.active: set[WebSocket] = set()
-    async def connect(self, ws: WebSocket):
+
+    async def connect(self, ws: WebSocket) -> None:
         await ws.accept()
         self.active.add(ws)
-    def disconnect(self, ws: WebSocket):
+
+    def disconnect(self, ws: WebSocket) -> None:
         self.active.discard(ws)
-    async def broadcast_text(self, text: str):
+
+    async def broadcast_text(self, text: str) -> None:
         stale: list[WebSocket] = []
         for ws in list(self.active):
             try:
@@ -64,124 +81,91 @@ class WSManager:
         for ws in stale:
             self.disconnect(ws)
 
+    async def broadcast_status(self, text: str) -> None:
+        await self.broadcast_text(json.dumps({"type": "status", "text": text}))
+
+
 manager = WSManager()
 
 
+# ---------------------------------------------------------------- ----------
+# Hjelpefunksjoner for økter
+# ---------------------------------------------------------------- ----------
+
+def _session_files(session_id: str) -> list[Path]:
+    """Filer i en økt, prioritert: session.wav, deretter part_*.wav."""
+    rec_dir = RECORDINGS / session_id
+    if (rec_dir / "session.wav").exists():
+        return [rec_dir / "session.wav"]
+    return sorted(rec_dir.glob("part_*.wav"))
+
+
+def _session_mtime(session_id: str) -> float:
+    """Siste endringstidspunkt for en økt (transkripsjon eller opptak)."""
+    times = [p.stat().st_mtime for p in (TRANSCRIPTS / session_id, RECORDINGS / session_id) if p.exists()]
+    return max(times) if times else 0.0
+
+
+def _all_session_ids() -> list[str]:
+    """Alle økter med transkripsjonsmappe eller opptak, nyeste først."""
+    ids: set[str] = set()
+    for base in (TRANSCRIPTS, RECORDINGS):
+        if base.exists():
+            ids.update(p.name for p in base.iterdir() if p.is_dir())
+    return sorted(ids, key=_session_mtime, reverse=True)
+
+
+def _require_session(session_id: str) -> None:
+    if not session_id or "/" in session_id or ".." in session_id:
+        raise HTTPException(status_code=400, detail="Ugyldig økt-ID.")
+
+
+# ---------------------------------------------------------------- ----------
+# Enkle endepunkter
+# ---------------------------------------------------------------- ----------
+
 @app.get("/health")
 def health():
-    """Health check endpoint to verify server is ready"""
     return {
-        "status": "healthy", 
+        "status": "healthy",
         "service": "tekstemaskin",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "endpoints": {
             "control": "/control",
-            "live": "/live", 
-            "chroma": "/chroma"
-        }
+            "live": "/live",
+            "chroma": "/chroma",
+        },
     }
+
 
 @app.get("/api/devices")
 def get_audio_devices():
-    """Returnerer liste over tilgjengelige lydinput-enheter"""
+    """Returnerer liste over tilgjengelige lydinput-enheter."""
     try:
         devices = sd.query_devices()
-        print(f"Total devices found: {len(devices)}")
-        input_devices = []
-        
-        # Hent default input device - sounddevice bruker _InputOutputPair
+        default_device = sd.default.device
         try:
-            default_device_pair = sd.default.device
-            # _InputOutputPair har input og output attributter
-            if hasattr(default_device_pair, 'input'):
-                default_input = default_device_pair.input
-            elif hasattr(default_device_pair, '__getitem__'):
-                # Hvis det er iterable, ta første element
-                default_input = default_device_pair[0] if default_device_pair else None
-            else:
-                default_input = default_device_pair if default_device_pair is not None else None
-            
-            # Konverter til int hvis det er en numerisk verdi
-            if default_input is not None:
-                try:
-                    default_input = int(default_input)
-                except (TypeError, ValueError):
-                    default_input = None
-        except Exception as e:
-            print(f"Warning: Could not determine default device: {e}")
+            default_input = default_device.input if hasattr(default_device, "input") else None
+        except Exception:
             default_input = None
-        
-        for i, device in enumerate(devices):
-            # Konverter device-objekt til dict for å unngå serialiseringsproblemer
-            try:
-                # Prøv forskjellige måter å hente max_input_channels på
-                max_input = 0
-                if hasattr(device, 'max_input_channels'):
-                    max_input = int(device.max_input_channels)
-                elif hasattr(device, '__getitem__'):
-                    try:
-                        # Hvis det er en dict-liknende struktur
-                        max_input = int(device.get('max_input_channels', 0))
-                    except:
-                        pass
-                
-                # Debug: log alle enheter for å se hva vi har
-                name = ""
-                if hasattr(device, 'name'):
-                    name = str(device.name)
-                elif hasattr(device, '__getitem__'):
-                    try:
-                        name = str(device.get('name', f'Device {i}'))
-                    except:
-                        name = f'Device {i}'
-                else:
-                    name = f'Device {i}'
-                
-                # Log for debugging
-                print(f"Device {i}: {name}, max_input_channels: {max_input}")
-                
-                if max_input > 0:
-                    sample_rate = 44100
-                    if hasattr(device, 'default_samplerate'):
-                        try:
-                            sample_rate = float(device.default_samplerate)
-                        except:
-                            sample_rate = 44100
-                    elif hasattr(device, '__getitem__'):
-                        try:
-                            sample_rate = float(device.get('default_samplerate', 44100))
-                        except:
-                            sample_rate = 44100
-                    
-                    input_devices.append({
-                        "id": int(i),
-                        "name": name,
-                        "channels": max_input,
-                        "default": (i == default_input) if default_input is not None else False,
-                        "sample_rate": sample_rate
-                    })
-            except Exception as dev_err:
-                # Hopp over denne enheten hvis vi ikke kan lese den
-                print(f"Warning: Could not read device {i}: {dev_err}")
-                import traceback
-                traceback.print_exc()
+
+        input_devices = []
+        for i, dev in enumerate(devices):
+            channels = int(dev.get("max_input_channels", 0))
+            if channels <= 0:
                 continue
-        
-        return JSONResponse({
-            "status": "ok",
-            "devices": input_devices,
-            "default": default_input
-        })
+            input_devices.append({
+                "id": i,
+                "name": str(dev.get("name", f"Enhet {i}")),
+                "channels": channels,
+                "default": i == default_input,
+                "sample_rate": float(dev.get("default_samplerate", 44100)),
+            })
+        return JSONResponse({"status": "ok", "devices": input_devices, "default": default_input})
     except Exception as e:
-        import traceback
-        error_msg = str(e)
-        traceback.print_exc()
-        return JSONResponse({
-            "status": "error",
-            "message": error_msg,
-            "devices": [],
-            "default": None
-        })
+        logger.exception("Kunne ikke hente lydenheter.")
+        return JSONResponse({"status": "error", "message": str(e), "devices": [], "default": None})
+
 
 @app.get("/")
 def root():
@@ -200,15 +184,20 @@ def set_language(lang: str = Form(...)):
     return RedirectResponse(url="/control", status_code=303)
 
 
+# ---------------------------------------------------------------- ----------
+# Live-opptak
+# ---------------------------------------------------------------- ----------
+
 @app.post("/start")
 async def start(device: Optional[int] = Form(None)):
     global SESSION
     if SESSION is not None:
         return {"status": "already_running"}
     sid = session_stamp()
-    print(f"[start] Starting session with device: {device} (type: {type(device)})")
+    logger.info("[start] Starting session %s with device: %s", sid, device)
     SESSION = TranscriptionSession(lang=LANG, session_id=sid)
     SESSION.start(device=device)
+
     async def broadcaster_async():
         while SESSION is not None:
             results = SESSION.poll()
@@ -216,6 +205,7 @@ async def start(device: Optional[int] = Form(None)):
                 payload = {"type": "segments", "items": [{"id": r.segment_id, "text": r.text} for r in results]}
                 await manager.broadcast_text(json.dumps(payload))
             await asyncio.sleep(0.1)
+
     asyncio.create_task(broadcaster_async())
     return {"status": "started", "session": sid}
 
@@ -231,62 +221,165 @@ def stop():
     return {"status": "stopped", "session": sid}
 
 
-@app.post("/after")
-async def after():
+# ---------------------------------------------------------------- ----------
+# Øktvalg, opplastning og transkribering
+# ---------------------------------------------------------------- ----------
+
+@app.get("/api/sessions")
+def list_sessions():
+    """Lister alle økter med tilgjengelige filer, nyeste først."""
+    sessions = []
+    for sid in _all_session_ids():
+        txt_dir = TRANSCRIPTS / sid
+        audio = _session_files(sid)
+        sessions.append({
+            "id": sid,
+            "has_final": (txt_dir / "final.txt").exists(),
+            "has_live": (txt_dir / "live.txt").exists(),
+            "has_md": (txt_dir / "final.md").exists(),
+            "audio_files": [p.name for p in audio],
+        })
+    return {"status": "ok", "sessions": sessions}
+
+
+@app.post("/api/upload")
+async def upload_audio(file: UploadFile = File(...)):
+    """Tar imot en lydfil og lagrer den som en ny økt."""
+    try:
+        filename = validate_upload_filename(file.filename)
+    except UploadError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    sid = f"{session_stamp()}_upload"
+    rec_dir = RECORDINGS / sid
+    rec_dir.mkdir(parents=True, exist_ok=True)
+    dest = rec_dir / filename
+
+    size = 0
+    try:
+        with dest.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    out.close()
+                    dest.unlink(missing_ok=True)
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Filen er større enn {MAX_UPLOAD_BYTES // (1024 * 1024)} MB og ble avvist.",
+                    )
+                out.write(chunk)
+    except HTTPException:
+        raise
+    except Exception as e:
+        dest.unlink(missing_ok=True)
+        logger.exception("Feil under lagring av opplastet fil.")
+        raise HTTPException(status_code=500, detail=f"Kunne ikke lagre filen: {e}")
+
+    if size <= 0:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="Den opplastede filen er tom.")
+
+    # Verifiser at filen faktisk er lesbar lyd
+    try:
+        info = await asyncio.to_thread(torchaudio.info, str(dest))
+        duration = info.num_frames / info.sample_rate
+    except Exception as e:
+        dest.unlink(missing_ok=True)
+        logger.warning("Opplastet fil er ikke lesbar lyd: %s", e)
+        raise HTTPException(status_code=400, detail="Filen ble ikke gjenkjent som gyldig lyd.")
+
+    await manager.broadcast_status(f"Fil opplastet: {filename} ({duration:.0f} sekunder)")
+    logger.info("[upload] %s (%.1f s) lagret som økt %s", filename, duration, sid)
+    return {"status": "ok", "session": sid, "filename": filename, "duration_seconds": round(duration)}
+
+
+@app.post("/api/transcribe/{session_id}")
+async def transcribe_session(session_id: str, lang: Optional[str] = Form(None)):
+    """Transkriberer lydfilene i en valgt økt (offline, med fremdrift)."""
+    _require_session(session_id)
     if SESSION is not None:
         return {"status": "busy", "message": "Stopp live-teksting først."}
-    base = Path("data/transcripts")
-    all_sessions = sorted([p for p in base.iterdir() if p.is_dir()], key=os.path.getmtime, reverse=True)
-    if not all_sessions:
-        return {"status": "no_session", "message": "Ingen tidligere økter funnet."}
-    latest_sid = all_sessions[0].name
-    rec_dir, txt_dir = session_paths(latest_sid)
-    audio_files = []
-    if (rec_dir / "session.wav").exists():
-        audio_files = [rec_dir / "session.wav"]
-    else:
-        audio_files = sorted(rec_dir.glob("part_*.wav"))
+
+    audio_files = _session_files(session_id)
     if not audio_files:
-        return {"status": "no_audio"}
-    texts = await transcribe_many_with_progress([str(p) for p in audio_files], lang=LANG, ws_manager=manager)
+        return {"status": "no_audio", "message": f"Ingen lydfiler funnet i økt {session_id}."}
+
+    use_lang = lang if lang in {"no", "nn", "en", "se"} else LANG
+    txt_dir = TRANSCRIPTS / session_id
+    txt_dir.mkdir(parents=True, exist_ok=True)
+
+    texts = await transcribe_many_with_progress(
+        [str(p) for p in audio_files], lang=use_lang, ws_manager=manager
+    )
     final_path = txt_dir / "final.txt"
     final_path.write_text("\n".join(texts).strip(), encoding="utf-8")
-    await manager.broadcast_text(json.dumps({"type": "status", "text": "Ferdig! Resultatet er klart."}))
-    return {"status": "ok", "final": str(final_path)}
+    await manager.broadcast_status("Ferdig! Resultatet er klart.")
+    return {"status": "ok", "session": session_id, "final": str(final_path)}
+
+
+@app.post("/after")
+async def after():
+    """Beholder gammel route for synkronisert 'Transkribér storfil' for nyeste økt."""
+    if SESSION is not None:
+        return {"status": "busy", "message": "Stopp live-teksting først."}
+    ids = _all_session_ids()
+    for sid in ids:
+        if _session_files(sid):
+            return await transcribe_session(sid)
+    return {"status": "no_session", "message": "Ingen tidligere økter funnet."}
 
 
 @app.post("/summarize")
-async def summarize():
+async def summarize(session: Optional[str] = Form(None)):
     if SESSION is not None:
         return {"status": "busy"}
-    latest = sorted((Path("data/transcripts").glob("*/final.txt")), reverse=True)
-    if not latest:
-        return {"status": "no_transcript"}
-    final_path = latest[0]
-    await manager.broadcast_text(json.dumps({"type": "status", "text": "Fant transkripsjon. Sender til Ollama for oppsummering..."}))
+    if session:
+        _require_session(session)
+        final_path = TRANSCRIPTS / session / "final.txt"
+        if not final_path.exists():
+            return {"status": "no_transcript", "message": f"Ingen final.txt i økt {session}."}
+    else:
+        candidates = sorted(TRANSCRIPTS.glob("*/final.txt"), reverse=True)
+        if not candidates:
+            return {"status": "no_transcript"}
+        final_path = candidates[0]
+
+    await manager.broadcast_status(f"Fant transkripsjon. Sender til Ollama for oppsummering ...")
     md = await asyncio.to_thread(summarize_to_markdown, final_path, lang=LANG)
     if md is None:
-        await manager.broadcast_text(json.dumps({"type": "status", "text": "Feil under oppsummering."}))
+        await manager.broadcast_status("Feil under oppsummering.")
         return {"status": "error"}
-    await manager.broadcast_text(json.dumps({"type": "status", "text": "Referat generert!"}))
-    return {"status": "ok", "md": str(md)}
+    sid = final_path.parent.name
+    await manager.broadcast_status("Referat generert!")
+    return {"status": "ok", "md": str(md), "session": sid}
 
 
 @app.get("/download/{kind}")
-def download(kind: str):
-    base = Path("data/transcripts")
+def download(kind: str, session: Optional[str] = None):
+    if session:
+        _require_session(session)
+        base = TRANSCRIPTS / session
+    else:
+        base = TRANSCRIPTS
     if kind not in {"live", "final", "md"}:
         return {"status": "unknown"}
     mapping = {"live": "live.txt", "final": "final.txt", "md": "final.md"}
-    media_types = {"live": "text/plain", "final": "text/plain", "md": "text/markdown"}
-    latest_files = sorted((base.glob(f"*/{mapping[kind]}")), reverse=True)
-    if not latest_files:
+    target = base / mapping[kind]
+    if session:
+        latest_path = target if target.exists() else None
+    else:
+        latest_files = sorted(base.glob(f"*/{mapping[kind]}"), reverse=True)
+        latest_path = latest_files[0] if latest_files else None
+    if latest_path is None or not latest_path.exists():
         return {"status": "not_found"}
-    latest_path = latest_files[0]
-    filename = latest_path.name
-    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
-    return FileResponse(latest_path, headers=headers, media_type=media_types.get(kind))
+    headers = {"Content-Disposition": f'attachment; filename="{latest_path.name}"'}
+    media_types = {"live": "text/plain", "final": "text/plain", "md": "text/markdown"}
+    return FileResponse(latest_path, headers=headers, media_type=media_types[kind])
 
+
+# ---------------------------------------------------------------- ----------
+# Visninger og WebSocket
+# ---------------------------------------------------------------- ----------
 
 @app.get("/live", response_class=HTMLResponse)
 def live(request: Request):

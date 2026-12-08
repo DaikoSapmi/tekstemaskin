@@ -1,12 +1,15 @@
 # transcription_worker.py
 from __future__ import annotations
 import json
+import logging
 from pathlib import Path
 from typing import Optional, List
 
 from .stt_engine import SpeechToTextEngine, LiveResult
 from .utils import session_paths
 from .offline_asr import transcribe_many
+
+logger = logging.getLogger("tekstemaskin.worker")
 
 
 class TranscriptionSession:
@@ -61,7 +64,7 @@ class TranscriptionSession:
 
         if not audio_files:
             # Fallback: kopier live.txt slik at knappen fortsatt gir noe
-            print("[worker] Ingen stor lydfil funnet. Kopierer live.txt til final.txt som fallback.")
+            logger.info("Ingen stor lydfil funnet. Kopierer live.txt til final.txt som fallback.")
             live_path = Path(self.txt_dir) / "live.txt"
             final_text = live_path.read_text(encoding="utf-8") if live_path.exists() else ""
             final_path.write_text(final_text, encoding="utf-8")
