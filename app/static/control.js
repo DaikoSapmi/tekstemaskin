@@ -30,9 +30,10 @@
   let recording = false;
   const statusLog = [];
 
-  function setStatus(msg){
+  function setStatus(msg, addToHistory = true){
     if(!msg) return;
     if(statusEl) statusEl.textContent = msg;
+    if(!addToHistory) return;
     statusLog.unshift(msg);
     if(statusLog.length > 5) statusLog.pop();
     if(historyEl){
@@ -460,11 +461,11 @@
         }
 
         if(msg.type === 'status'){
-          // Transkripsjonsflyten (bit-meldinger, start/ferdig) styrer kun baren –
-          // statusvinduet og historikken viser ikke den støyen
+          // Bit-meldinger styrer kun baren; flytmeldinger oppdaterer vinduet,
+          // men ikke historikken
           const isBit = /bit\s+\d+\s+av\s+\d+/i.test(msg.text);
           const isFlowNoise = /starter behandling|ferdig med|ferdig! resultatet|^transkriberer økt|fant transkripsjon|^referat generert|^lager møtereferat|^referat klart/i.test(msg.text);
-          if(!isBit && !isFlowNoise) setStatus(msg.text);
+          if(!isBit) setStatus(msg.text, !isFlowNoise);
           parseProgress(msg.text);
           if(/ferdig|referat/i.test(msg.text)) loadSessions();
         }
