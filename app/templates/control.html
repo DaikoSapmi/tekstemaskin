@@ -11,17 +11,22 @@
     <header class="topbar">
       <h1>Tekstemaskin <span class="tag">nb-whisper-large</span></h1>
       <nav class="links">
-        <a class="link" href="/live" target="_blank" rel="noreferrer">Åpne Live-visning</a>
-        <a class="link" href="/chroma" target="_blank" rel="noreferrer">Åpne Chroma</a>
+        <a class="link" href="/live" target="_blank" rel="noreferrer">Live-visning</a>
+        <a class="link" href="/chroma" target="_blank" rel="noreferrer">Chroma</a>
       </nav>
     </header>
 
     <main class="container">
+      <!-- Sone 1: Live tekstmøte -->
       <section class="card">
-        <h2>Oppsett</h2>
-        <form action="/set_language" method="post" class="row gap">
-          <label class="label">Språk</label>
-          <div class="segmented">
+        <div class="card-head">
+          <h2>Live tekstmøte</h2>
+          <span id="recState" class="state state-idle"><span class="dot" aria-hidden="true"></span>Ikke opptak</span>
+        </div>
+
+        <div class="row gap mt">
+          <span class="label" id="langLabel">Språk</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="langLabel">
             <input type="radio" id="lang-no" name="lang" value="no" {% if lang=='no' %}checked{% endif %} />
             <label for="lang-no">Bokmål</label>
             <input type="radio" id="lang-nn" name="lang" value="nn" {% if lang=='nn' %}checked{% endif %} />
@@ -29,56 +34,74 @@
             <input type="radio" id="lang-en" name="lang" value="en" {% if lang=='en' %}checked{% endif %} />
             <label for="lang-en">Engelsk</label>
           </div>
-          <button class="btn" type="submit" title="Lagre språk">Lagre</button>
-        </form>
+        </div>
 
         <div class="row gap mt">
           <label class="label" for="deviceSelect">Mikrofon</label>
-          <select id="deviceSelect" class="input" style="flex: 1; min-width: 250px;">
-            <option value="">Laster enheter...</option>
+          <select id="deviceSelect" class="input grow">
+            <option value="">Laster enheter …</option>
           </select>
         </div>
 
         <div class="row gap mt">
-          <button id="btnStart" class="btn btn-primary">Start</button>
-          <button id="btnStop" class="btn btn-danger" disabled>Stopp</button>
+          <button id="btnStart" class="btn btn-primary">● Start opptak</button>
+          <button id="btnStop" class="btn btn-danger" disabled>■ Stopp</button>
         </div>
 
-        <div class="row gap mt">
-          <label class="label" for="sessionSelect">Økt</label>
-          <select id="sessionSelect" class="input" style="flex: 1; min-width: 250px;">
-            <option value="">Laster økter...</option>
-          </select>
-          <button id="btnReloadSessions" class="btn ghost" type="button" title="Oppdater øktlisten">⟳</button>
-        </div>
-
-        <div class="row gap mt">
-          <button id="btnAfter" class="btn">Transkribér valgt økt</button>
-          <button id="btnSumm" class="btn">Lag møtereferat (md)</button>
-          <a class="btn ghost" id="dlLive" href="/download/live" target="_blank">Last ned live.txt</a>
-          <a class="btn ghost" id="dlFinal" href="/download/final" target="_blank">Last ned final.txt</a>
-          <a class="btn ghost" id="dlMd" href="/download/md" target="_blank">Last ned referat</a>
-        </div>
-
-        <div id="status" class="status mt" role="status">Klar</div>
-      </section>
-
-      <section class="card">
-        <h2>Last opp lydfil</h2>
-        <div id="dropzone" class="dropzone" tabindex="0">
-          <p>Dra en lydfil hit, eller</p>
-          <button id="btnPickFile" class="btn" type="button">Velg fil ...</button>
-          <input id="fileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,.flac,.aac,.opus,.wma,.aiff" hidden />
-          <p class="hint">Støttede formater: WAV, MP3, M4A, OGG, FLAC, AAC, OPUS, WMA, AIFF (maks 500 MB)</p>
-        </div>
-        <div id="uploadStatus" class="status mt" role="status" hidden></div>
-      </section>
-
-      <section class="card">
-        <h2>Live forhåndsvisning</h2>
-        <div id="livePreview" class="livebox" aria-live="polite">
+        <div class="livebox mt" aria-live="polite">
           <div id="liveText"></div>
           <div class="cursor" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <!-- Sone 2: Lydfiler og økter -->
+      <section class="card">
+        <h2>Lydfiler og økter</h2>
+
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <p>Dra en lydfil hit, eller</p>
+          <button id="btnPickFile" class="btn" type="button">Velg fil …</button>
+          <input id="fileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,.flac,.aac,.opus,.wma,.aiff" hidden />
+          <p class="hint">WAV, MP3, M4A, OGG, FLAC, AAC, OPUS, WMA, AIFF – maks 500&nbsp;MB</p>
+        </div>
+        <div id="uploadStatus" class="status mt" role="status" hidden></div>
+
+        <div class="card-head mt">
+          <h3 class="h3">Økter</h3>
+          <button id="btnReloadSessions" class="btn ghost btn-sm" type="button" title="Oppdater øktlisten">⟳ Oppdater</button>
+        </div>
+        <div id="sessionList" class="session-list" role="listbox" aria-label="Velg økt">
+          <p class="hint">Laster økter …</p>
+        </div>
+      </section>
+
+      <!-- Sone 3: Behandling og nedlasting -->
+      <section class="card">
+        <h2>Behandling og nedlasting</h2>
+
+        <p id="selectedInfo" class="hint">Ingen økt valgt. Velg en økt over, eller last opp en lydfil.</p>
+        <p id="estimate" class="hint"></p>
+
+        <div class="row gap mt">
+          <button id="btnAfter" class="btn btn-primary" disabled>Transkribér økt</button>
+          <button id="btnSumm" class="btn" disabled>Lag møtereferat</button>
+        </div>
+
+        <div id="progressWrap" class="progress-wrap mt" hidden>
+          <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+          <span id="progressText" class="hint"></span>
+        </div>
+
+        <div class="downloads mt">
+          <span class="label">Last ned:</span>
+          <a class="link" id="dlLive" href="/download/live" target="_blank">live.txt</a>
+          <a class="link" id="dlFinal" href="/download/final" target="_blank">final.txt</a>
+          <a class="link" id="dlMd" href="/download/md" target="_blank">møtereferat (md)</a>
+        </div>
+
+        <div class="statusbox mt">
+          <div id="status" class="status" role="status">Klar</div>
+          <ul id="statusHistory" class="status-history" aria-label="Tidligere statusmeldinger"></ul>
         </div>
       </section>
 

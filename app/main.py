@@ -1,8 +1,10 @@
 # app/main.py
 from __future__ import annotations
 import asyncio
+import datetime as _dt
 import json
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -225,6 +227,32 @@ def stop():
 # Øktvalg, opplastning og transkribering
 # ---------------------------------------------------------------- ----------
 
+def _session_created(session_id: str) -> str | None:
+    """Les av tidspunkt fra økt-ID (YYYYMMDD_HHMMSS), ellers mappe-modifikasjonstid."""
+    m = re.match(r"(\d{8})_(\d{6})", session_id)
+    if m:
+        try:
+            return _dt.datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S").isoformat()
+        except ValueError:
+            pass
+    for base in (TRANSCRIPTS, RECORDINGS):
+        p = base / session_id
+        if p.exists():
+            return _dt.datetime.fromtimestamp(p.stat().st_mtime).isoformat()
+    return None
+
+
+def _session_duration(session_id: str) -> float | None:
+    """Varighet (sekunder) av første lydfil i økten, hvis lesbar."""
+    for p in _session_files(session_id):
+        try:
+            info = torchaudio.info(str(p))
+            return round(info.num_frames / info.sample_rate)
+        except Exception:
+            continue
+    return None
+
+
 @app.get("/api/sessions")
 def list_sessions():
     """Lister alle økter med tilgjengelige filer, nyeste først."""
@@ -234,12 +262,24 @@ def list_sessions():
         audio = _session_files(sid)
         sessions.append({
             "id": sid,
+            "created": _session_created(sid),
+            "duration_seconds": _session_duration(sid),
             "has_final": (txt_dir / "final.txt").exists(),
             "has_live": (txt_dir / "live.txt").exists(),
             "has_md": (txt_dir / "final.md").exists(),
             "audio_files": [p.name for p in audio],
         })
     return {"status": "ok", "sessions": sessions}
+
+
+@app.post("/api/language")
+def set_language_api(lang: str = Form(...)):
+    """Sett språk via AJAX uten sideside."""
+    global LANG
+    if lang not in {"no", "nn", "en", "se"}:
+        raise HTTPException(status_code=400, detail="Ugyldig språk.")
+    LANG = lang
+    return {"status": "ok", "lang": lang}
 
 
 @app.post("/api/upload")

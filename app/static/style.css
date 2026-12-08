@@ -82,3 +82,45 @@
   .dropzone.dragover{border-color:var(--brand);background:#101b33}
   .dropzone p{margin:.35rem 0;color:var(--muted)}
   .dropzone .hint{font-size:.85rem;opacity:.8}
+
+  /* === Ombygget kontrollpanel === */
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+  .card-head h2,.card-head .h3{margin:0}
+  .h3{font-size:1.05rem}
+  .grow{flex:1;min-width:200px}
+
+  /* Tilstandsindikator for opptak */
+  .state{display:inline-flex;align-items:center;gap:.45rem;font-size:.85rem;color:var(--muted);border:1px solid #2a385c;border-radius:999px;padding:.25rem .7rem}
+  .state .dot{width:.6rem;height:.6rem;border-radius:50%;background:#5a6a8c}
+  .state-live{color:var(--ok);border-color:rgba(89,209,133,.4)}
+  .state-live .dot{background:var(--ok);animation:pulse 1.2s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  /* Øktkort */
+  .session-list{display:grid;gap:.5rem;max-height:320px;overflow:auto;margin-top:.6rem}
+  .session-card{border:1px solid #223356;border-radius:12px;padding:.6rem .8rem;background:#0c1426;cursor:pointer;transition:border-color .15s,background .15s}
+  .session-card:hover{border-color:#2e4370}
+  .session-card:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  .session-card.selected{border-color:var(--brand);background:#101b33;box-shadow:0 0 0 3px var(--ring)}
+  .session-title{font-weight:600}
+  .session-id{font-size:.78rem;color:var(--muted);word-break:break-all}
+  .badges{display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.4rem}
+  .badge{font-size:.72rem;border-radius:999px;padding:.12rem .55rem;border:1px solid #2a385c;color:var(--muted)}
+  .b-lyd{color:#7ac4ff;border-color:rgba(122,196,255,.4)}
+  .b-live{color:#ffd166;border-color:rgba(255,209,102,.4)}
+  .b-final{color:#59d185;border-color:rgba(89,209,133,.4)}
+  .b-md{color:#c792ea;border-color:rgba(199,146,234,.4)}
+
+  /* Fremdrift */
+  .progress-wrap{display:flex;align-items:center;gap:.75rem}
+  .progress-track{flex:1;height:.6rem;background:#0c1426;border:1px solid #223356;border-radius:999px;overflow:hidden}
+  .progress-bar{height:100%;width:0;background:linear-gradient(90deg,var(--brand),var(--brand-2));border-radius:999px;transition:width .3s ease}
+  .progress-bar.indeterminate{animation:slide 1.2s ease-in-out infinite}
+  @keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
+
+  /* Nedlastinger og status */
+  .downloads{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+  .status-history{list-style:none;margin:.5rem 0 0;padding:0;font-size:.8rem;color:var(--muted)}
+  .status-history li{padding:.15rem 0;border-bottom:1px dashed #1f2942}
+  .status-history li:last-child{border-bottom:none}
+  .btn-sm{min-width:0;padding:.35rem .7rem;font-size:.85rem}
