@@ -322,7 +322,6 @@
       if(!sid) return;
       setBusy(true);
       showProgress(null);
-      setStatus(`Transkriberer økt ${sid} …`);
       try{
         const res = await fetch(`/api/transcribe/${encodeURIComponent(sid)}`, { method: 'POST' });
         const js = await res.json();
@@ -463,9 +462,11 @@
         }
 
         if(msg.type === 'status'){
-          // «Behandler bit X av Y» styrer bare progressbaren, ikke statushistorikken
+          // Transkripsjonsflyten (bit-meldinger, start/ferdig) styrer kun baren –
+          // statusvinduet og historikken viser ikke den støyen
           const isBit = /bit\s+\d+\s+av\s+\d+/i.test(msg.text);
-          if(!isBit) setStatus(msg.text);
+          const isFlowNoise = /starter behandling|ferdig med|ferdig! resultatet|^transkriberer økt/i.test(msg.text);
+          if(!isBit && !isFlowNoise) setStatus(msg.text);
           parseProgress(msg.text);
           if(/ferdig|referat/i.test(msg.text)) loadSessions();
         }
